@@ -48,6 +48,8 @@
   table.sizes th{font-size:11px;color:var(--mute);font-weight:600;text-align:left;padding:2px 4px}
   table.sizes td{padding:3px 4px}
   table.sizes tr.sel{background:#fff1f1}
+  table.sizes .tc{display:none}
+  table.sizes.hasTop .tc{display:table-cell}
   table.sizes input[type=number]{padding:5px 6px}
   table.sizes input[type=radio]{accent-color:var(--accent)}
   .xbtn{background:#e9edf2;color:#9a3030;padding:4px 9px;font-size:14px}
@@ -77,12 +79,13 @@
       <select id="structure"><option value="single">一块（单扇）</option><option value="two" selected>上下两块</option></select></div>
     <div id="twoRows">
       <div class="row"><label>中间缝<small>两块板之间</small></label><input id="gap" type="number" step="1" value="38"></div>
-      <div class="row"><label>上面小块高度</label><input id="topH" type="number" step="1" value="259"></div>
+      <div class="note" style="margin:2px 0 6px">上面小块的高度，在下面「门的尺寸」表里，每一行各填各的（"上高"那一列）。</div>
+      <input id="topH" type="number" value="259" style="display:none">
     </div>
     </div>
 
     <h2>门的尺寸 (mm)　<span style="font-weight:400;font-size:12px">点左边圆点 = 预览那一个</span></h2>
-    <table class="sizes"><thead><tr><th></th><th>宽</th><th>高</th><th></th></tr></thead><tbody id="sizeBody"></tbody></table>
+    <table class="sizes"><thead><tr><th></th><th>宽</th><th>高</th><th class="tc">上高</th><th></th></tr></thead><tbody id="sizeBody"></tbody></table>
     <div class="btns"><button class="sec sm" id="addSize">＋ 增加一个尺寸</button></div>
 
     <div class="dsec d-diag">
@@ -1236,12 +1239,14 @@ function fillCutters(keep){
 }
 
 // ---------- 尺寸表 ----------
+const topOf = (z) => z.t > 0 ? z.t : (parseFloat($('topH').value) || 0);
 function renderSizes(){
   $('sizeBody').innerHTML = sizes.map((z, i) =>
     '<tr class="' + (i === sel ? 'sel' : '') + '">' +
     '<td><input type="radio" name="selsize" data-i="' + i + '"' + (i === sel ? ' checked' : '') + '></td>' +
     '<td><input type="number" step="1" data-k="w" data-i="' + i + '" value="' + z.w + '"></td>' +
     '<td><input type="number" step="1" data-k="h" data-i="' + i + '" value="' + z.h + '"></td>' +
+    '<td class="tc"><input type="number" step="1" data-k="t" data-i="' + i + '" value="' + topOf(z) + '"></td>' +
     '<td><button class="xbtn" data-del="' + i + '"' + (sizes.length === 1 ? ' disabled style="opacity:.3"' : '') + '>×</button></td></tr>').join('');
 }
 $('sizeBody').addEventListener('input', (e) => {
@@ -1256,7 +1261,7 @@ $('sizeBody').addEventListener('click', (e) => {
   const i = e.target.dataset && e.target.dataset.del;
   if (i !== undefined && sizes.length > 1) { sizes.splice(+i, 1); sel = Math.min(sel, sizes.length - 1); renderSizes(); refresh(); }
 });
-$('addSize').onclick = () => { const last = sizes[sizes.length - 1]; sizes.push({ w: last.w, h: last.h }); sel = sizes.length - 1; renderSizes(); refresh(); };
+$('addSize').onclick = () => { const last = sizes[sizes.length - 1]; sizes.push({ w: last.w, h: last.h, t: topOf(last) }); sel = sizes.length - 1; renderSizes(); refresh(); };
 
 // ---------- 读参数 ----------
 function baseParams(){
@@ -1282,7 +1287,7 @@ function baseParams(){
   return p;
 }
 function withSize(b, z){
-  const p = Object.assign({}, b, { width: z.w, height: z.h });
+  const p = Object.assign({}, b, { width: z.w, height: z.h, topH: topOf(z) });
   p.c0 = b.anchor === 'left' ? b.c0dist : z.w - b.c0dist;   // 从右边量起：距离固定，门宽变了线就跟着右边走
   return p;
 }
@@ -1491,6 +1496,7 @@ function nameFor(p){ return p.width + 'x' + p.height + ' (' + dstr(p.cutterType 
 function refresh(keepTable){
   $('twoRows').style.display = $('structure').value === 'two' ? 'block' : 'none';
   const dz = $('design').value;
+  document.querySelector('table.sizes').classList.toggle('hasTop', (dz === 'diag' || dz === 'pockets') && $('structure').value === 'two');
   document.querySelectorAll('.dsec').forEach(el => el.style.display = el.classList.contains('d-' + dz) ? '' : 'none');
   const b = baseParams();
   if (!valid(b) || !sizes.every(z => isFinite(z.w) && isFinite(z.h))) return;
@@ -1586,8 +1592,19 @@ function cncFiles(p){
   return files;
 }
 const zipName = (b, ext) => nameFor(allOps(withSize(b, sizes[0]))[0].pp) + (sizes.length > 1 ? ' 等' + sizes.length + '个尺寸' : '') + ext;
+function dedupeNames(files, tags){   // 两个尺寸宽高一样、只有上高不同：文件名加上"上259"，免得重名
+  const cnt = {}; files.forEach(f => cnt[f.name] = (cnt[f.name] || 0) + 1);
+  const seen = {};
+  files.forEach((f, i) => {
+    if (cnt[f.name] < 2) return;
+    let n = f.name.replace(/ (FRONT|BACK)| ?\.pdf$/, (m, g) => g ? ' 上' + tags[i] + ' ' + g : ' 上' + tags[i] + '.pdf');
+    if (seen[n]) n = n.replace(/(\.\w+)$/, ' (' + (++seen[n]) + ')$1'); else seen[n] = 1;
+    f.name = n;
+  });
+}
 function saveCnc(b){
-  const files = []; sizes.forEach(z => files.push(...cncFiles(withSize(b, z))));
+  const files = [], tags = []; sizes.forEach(z => { const L = cncFiles(withSize(b, z)); files.push(...L); L.forEach(() => tags.push(topOf(z))); });
+  dedupeNames(files, tags);
   save(makeZip(files), zipName(b, '.zip'), 'application/zip');
 }
 function pdfFile(p){
@@ -1596,7 +1613,7 @@ function pdfFile(p){
   return { name: base + '.pdf', bin: buildPDF(p, faces, base, today()) };
 }
 function savePdfs(b){
-  const L = sizes.map(z => pdfFile(withSize(b, z)));
+  const L = sizes.map(z => pdfFile(withSize(b, z))); dedupeNames(L, sizes.map(topOf));
   if (L.length === 1) { save(L[0].bin, L[0].name, 'application/pdf'); return; }
   save(makeZip(L.map(f => ({ name: f.name, bytes: new Uint8Array([...f.bin].map(ch => ch.charCodeAt(0) & 255)) }))), zipName(b, ' PDF.zip'), 'application/zip');
 }
@@ -1654,7 +1671,7 @@ function renderDesigns(selected){
 function applyDesign(o){
   if (!Object.values(BUILTIN).includes(o)) { o = Object.assign({}, o); if (o.spMode === undefined) o.spMode = 'center'; if (o.ref === undefined) o.ref = 'center'; }   // 以前自己保存的设计：保持原来的量法（中心）
   DESIGN_FIELDS.forEach(k => { const v = o[k] !== undefined ? o[k] : FIELD_DEFAULTS[k]; if (v !== undefined) $(k).value = v; });
-  if (o.w > 0 && o.h > 0) { sizes[sel] = { w: o.w, h: o.h }; renderSizes(); }
+  if (o.w > 0 && o.h > 0) { sizes[sel] = { w: o.w, h: o.h, t: parseFloat($('topH').value) || 0 }; renderSizes(); }
   lastAnchor = $('anchor').value;
   fillCutters(false);
   if (o.cutter !== undefined && CUTTERS[$('cutterType').value][o.cutter] !== undefined) $('cutter').value = o.cutter;
@@ -1694,7 +1711,7 @@ function cfgSnapshot(){
   DESIGN_FIELDS.forEach(k => { const v = $(k).value; if (FIELD_DEFAULTS[k] === undefined || String(FIELD_DEFAULTS[k]) !== v || k === 'spMode' || k === 'ref') o[k] = v; });
   MACH_IDS.forEach(k => o[k] = $(k).value);
   o.cutter = $('cutter').value;
-  o.sizes = sizes.map(z => [z.w, z.h]);
+  o.sizes = sizes.map(z => [z.w, z.h, topOf(z)]);
   return o;
 }
 function withCfg(g){
@@ -1713,10 +1730,10 @@ $('cncFile').onchange = (e) => {
   r.onload = () => {
     let o = null; try { o = readCfg(r.result); } catch(err){}
     if (!o) { alert('这个 CNC 里没有记下设定（可能是旧版下载的），读不回来。\n以后用这个网页新下载的 CNC 就可以。'); return; }
-    if (Array.isArray(o.sizes) && o.sizes.length) { sizes = o.sizes.map(a => ({ w: +a[0], h: +a[1] })); sel = 0; renderSizes(); }
     MACH_IDS.forEach(k => { if (o[k] !== undefined) $(k).value = o[k]; });
     const d = Object.assign({}, o); delete d.sizes;
     applyDesign(d);
+    if (Array.isArray(o.sizes) && o.sizes.length) { sizes = o.sizes.map(a => ({ w: +a[0], h: +a[1], t: +a[2] || 0 })); sel = 0; renderSizes(); refresh(); }
     $('designSel').value = '';
     alert('已还原：' + f.name);
   };
