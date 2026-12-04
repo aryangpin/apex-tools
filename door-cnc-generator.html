@@ -291,7 +291,7 @@
       <button class="sec" id="cncOpen">打开以前的 .CNC（还原设定）</button>
       <input type="file" id="cncFile" accept=".cnc,.CNC,.nc,.txt" style="display:none">
     </div>
-    <div class="note">文件名自动是 <b>宽x高 (槽宽+刀型+切深)</b>，例如 <b>1268x2335 (6U3) FRONT.CNC</b>；V 刀例如 <b>862x2355 (6V3) FRONT.CNC</b>。全部尺寸的正面、背面都装在<b>一个 zip</b> 里，下载后右键「全部解压缩」就有全部 CNC。<br>下次要改：点「打开以前的 .CNC」，选那个 CNC（FRONT 或 BACK 都可以），所有格子和尺寸会自动填回去。</div>
+    <div class="note">文件名自动是 <b>宽x高 (槽宽+刀型+切深)</b>，例如 <b>1268x2335 (6U3) FRONT.CNC</b>；V 刀例如 <b>862x2355 (6V3) FRONT.CNC</b>。选「上下两块」时，宽x高后面会多一个上面小块的高度，例如 <b>1267x2326 (258)(6U4) FRONT.CNC</b>。全部尺寸的正面、背面都装在<b>一个 zip</b> 里，下载后右键「全部解压缩」就有全部 CNC。<br>下次要改：点「打开以前的 .CNC」，选那个 CNC（FRONT 或 BACK 都可以），所有格子和尺寸会自动填回去。</div>
   </div>
 
   <div class="card" style="flex:1;min-width:360px">
@@ -1492,7 +1492,7 @@ function draw(p, g, cv, mode, fin){
 
 // ---------- 刷新 ----------
 const dstr = (v) => String(Math.round(v * 100) / 100);
-function nameFor(p){ return p.width + 'x' + p.height + ' (' + dstr(p.cutterType === 'V' ? p.vWidth : p.cutter) + p.cutterType + dstr(p.depth) + ')'; }
+function nameFor(p){ return p.width + 'x' + p.height + (p.structure === 'two' ? ' (' + dstr(p.topH) + ')(' : ' (') + dstr(p.cutterType === 'V' ? p.vWidth : p.cutter) + p.cutterType + dstr(p.depth) + ')'; }
 function refresh(keepTable){
   $('twoRows').style.display = $('structure').value === 'two' ? 'block' : 'none';
   const dz = $('design').value;
@@ -1592,19 +1592,18 @@ function cncFiles(p){
   return files;
 }
 const zipName = (b, ext) => nameFor(allOps(withSize(b, sizes[0]))[0].pp) + (sizes.length > 1 ? ' 等' + sizes.length + '个尺寸' : '') + ext;
-function dedupeNames(files, tags){   // 两个尺寸宽高一样、只有上高不同：文件名加上"上259"，免得重名
+function dedupeNames(files){   // 万一表里有两行完全一样，文件名后面加 (2) (3)，免得互相盖掉
   const cnt = {}; files.forEach(f => cnt[f.name] = (cnt[f.name] || 0) + 1);
   const seen = {};
-  files.forEach((f, i) => {
+  files.forEach(f => {
     if (cnt[f.name] < 2) return;
-    let n = f.name.replace(/ (FRONT|BACK)| ?\.pdf$/, (m, g) => g ? ' 上' + tags[i] + ' ' + g : ' 上' + tags[i] + '.pdf');
-    if (seen[n]) n = n.replace(/(\.\w+)$/, ' (' + (++seen[n]) + ')$1'); else seen[n] = 1;
-    f.name = n;
+    const k = f.name; seen[k] = (seen[k] || 0) + 1;
+    if (seen[k] > 1) f.name = k.replace(/(\.\w+)$/, ' (' + seen[k] + ')$1');
   });
 }
 function saveCnc(b){
-  const files = [], tags = []; sizes.forEach(z => { const L = cncFiles(withSize(b, z)); files.push(...L); L.forEach(() => tags.push(topOf(z))); });
-  dedupeNames(files, tags);
+  const files = []; sizes.forEach(z => files.push(...cncFiles(withSize(b, z))));
+  dedupeNames(files);
   save(makeZip(files), zipName(b, '.zip'), 'application/zip');
 }
 function pdfFile(p){
@@ -1613,7 +1612,7 @@ function pdfFile(p){
   return { name: base + '.pdf', bin: buildPDF(p, faces, base, today()) };
 }
 function savePdfs(b){
-  const L = sizes.map(z => pdfFile(withSize(b, z))); dedupeNames(L, sizes.map(topOf));
+  const L = sizes.map(z => pdfFile(withSize(b, z))); dedupeNames(L);
   if (L.length === 1) { save(L[0].bin, L[0].name, 'application/pdf'); return; }
   save(makeZip(L.map(f => ({ name: f.name, bytes: new Uint8Array([...f.bin].map(ch => ch.charCodeAt(0) & 255)) }))), zipName(b, ' PDF.zip'), 'application/zip');
 }
