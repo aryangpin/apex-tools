@@ -1710,6 +1710,7 @@ function cfgSnapshot(){
   DESIGN_FIELDS.forEach(k => { const v = $(k).value; if (FIELD_DEFAULTS[k] === undefined || String(FIELD_DEFAULTS[k]) !== v || k === 'spMode' || k === 'ref') o[k] = v; });
   MACH_IDS.forEach(k => o[k] = $(k).value);
   o.cutter = $('cutter').value;
+  o.backOrigin = $('backOrigin').value; o.boRot = $('boRot').checked; o.mergeOps = $('mergeOps').checked;
   o.sizes = sizes.map(z => [z.w, z.h, topOf(z)]);
   return o;
 }
@@ -1730,11 +1731,14 @@ $('cncFile').onchange = (e) => {
     let o = null; try { o = readCfg(r.result); } catch(err){}
     if (!o) { alert('这个 CNC 里没有记下设定（可能是旧版下载的），读不回来。\n以后用这个网页新下载的 CNC 就可以。'); return; }
     MACH_IDS.forEach(k => { if (o[k] !== undefined) $(k).value = o[k]; });
+    if (o.backOrigin) $('backOrigin').value = o.backOrigin;
+    if (o.boRot !== undefined) $('boRot').checked = !!o.boRot;
+    if (o.mergeOps !== undefined) $('mergeOps').checked = !!o.mergeOps;
     const d = Object.assign({}, o); delete d.sizes;
     applyDesign(d);
     if (Array.isArray(o.sizes) && o.sizes.length) { sizes = o.sizes.map(a => ({ w: +a[0], h: +a[1], t: +a[2] || 0 })); sel = 0; renderSizes(); refresh(); }
     $('designSel').value = '';
-    alert('已还原：' + f.name);
+    alert('已还原：' + f.name + (o.backOrigin ? '' : '\n\n注意：这个旧文件没有记下「背面原点」。\n下载前请点「背面（镜像）」，自己选回当时用的角。'));
   };
   r.readAsText(f); e.target.value = '';
 };
