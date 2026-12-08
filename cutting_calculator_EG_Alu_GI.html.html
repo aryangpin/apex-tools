@@ -328,13 +328,41 @@
             border-radius: 4px;
             text-align: center;
         }
+        /* ---- 打印：整页结果排成 A4 竖版 ---- */
+        #jobHead { display: none; }
+        @media print {
+            @page { size: A4 portrait; margin: 8mm; }
+            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            body { background: #fff !important; animation: none !important; padding: 0 !important; min-height: 0; zoom: .62; }
+            .container { max-width: none; box-shadow: none; overflow: visible; }
+            .content { padding: 8px 0 0; }
+            .material-settings, .specs-section, .input-section, .modal, .btn { display: none !important; }
+            .header { padding: 14px 16px; }
+            .header h1 { font-size: 16px; font-weight: normal; margin-bottom: 6px; }
+            .header p { display: none; }
+            #jobHead { display: block; }
+            #jobHead .m { font-size: 32px; font-weight: bold; line-height: 1.25; }
+            #jobHead .s { font-size: 25px; font-weight: bold; margin-top: 3px; }
+            #jobHead .i { font-size: 16px; margin-top: 6px; }
+            .results-section { margin-top: 0; }
+            .results-section h2 { margin-bottom: 8px !important; }
+            .summary-cards { grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 10px; }
+            .summary-card { padding: 8px; border: 1px solid #e3f2fd; box-shadow: none; }
+            .summary-card .value { font-size: 1.6rem; margin-bottom: 0; }
+            .result-card { padding: 14px; }
+            .material-comparison { overflow: visible; margin-top: 12px !important; }
+            .table th, .table td { padding: 5px 6px; }
+            .table th { white-space: nowrap; }
+            tr, .summary-card, #refMatrixSection, .material-comparison:has(#detailAnalysisTable) { break-inside: avoid; }
+            #comparisonTable td:nth-child(3), #comparisonTable td:nth-child(4), #detailAnalysisTable td:first-child { white-space: nowrap; }
+        }
     </style>
 </head>
 <body>
     <div class="container">
         <div class="header">
             <h1>开料计算器</h1>
-            <p>智能材料规划 · 成本优化 · 减少浪费</p>
+            <div id="jobHead"></div>
         </div>
         
         <div class="content">
@@ -441,6 +469,16 @@
             </div>
             
             <!-- 订单数据输入 -->
+            <div class="specs-section">
+                <div class="specs-title">打印资料（会印在 PDF 最上面）</div>
+                <div class="input-grid">
+                    <div class="input-group"><label>SO 号</label><input type="text" id="jobSO" placeholder="例如: SO-002380"></div>
+                    <div class="input-group"><label>公司名字</label><input type="text" id="jobClient"></div>
+                    <div class="input-group"><label>Site</label><input type="text" id="jobSite"></div>
+                </div>
+            </div>
+
+            <!-- 订单数据输入 -->
             <div class="input-section">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                     <h2 style="color: #333; margin: 0;">订单数据录入</h2>
@@ -487,11 +525,7 @@
             
             <!-- 计算结果 -->
             <div class="results-section" id="resultsSection">
-                <h2 style="margin-bottom: 20px; color: #333;">计算结果与建议</h2>
-                
                 <div class="summary-cards" id="summaryCards"></div>
-                
-                <div class="result-card optimal-choice" id="optimalChoice"></div>
                 
                 <div class="material-comparison">
                     <table class="table" id="comparisonTable"></table>
@@ -500,8 +534,11 @@
                 <!-- 详细开料分析 -->
                 <div class="material-comparison" style="margin-top: 25px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; padding: 0 15px; margin-bottom: 15px;">
-                        <h3 style="color: #333; margin: 0;">智能优化分析 - 材料采购排名</h3>
+                        <h3 style="color: #333; margin: 0;">材料采购排名</h3>
                         <div>
+                            <button class="btn btn-warning" id="printBtn">
+                                打印 PDF (A4)
+                            </button>
                             <button class="btn btn-success" id="copyBtn">
                                 复制开料指示表
                             </button>
@@ -516,7 +553,7 @@
                 <!-- 开料参考矩阵 -->
                 <div class="material-comparison" style="margin-top: 25px; display:none;" id="refMatrixSection">
                     <div style="padding: 0 15px; margin-bottom: 15px;">
-                        <h3 style="color: #333; margin: 0;">材料采购 <small style="font-size: 0.8rem; color: #888; font-weight: normal;">每片可开数量（基于当前订单规格）</small></h3>
+                        <h3 style="color: #333; margin: 0;">材料采购</h3>
                     </div>
                     <div style="padding: 0 15px 15px; overflow-x: auto;">
                         <table class="table" id="refMatrixTable" style="min-width: 400px;"></table>
@@ -827,8 +864,21 @@
                         });
                     });
                     
+                    // 相同尺寸的料合并算（不分 Door Type）
+                    const merged = {};
+                    demands.forEach(d => {
+                        const order = orders.find(o => o.orderNumber === d.orderNumber);
+                        const part = { door: order.doorType || ('订单#' + d.orderNumber), pieces: d.pieces };
+                        const id = d.width + 'x' + d.height;
+                        const m = merged[id];
+                        if (!m) { merged[id] = Object.assign({}, d, { parts: [part] }); return; }
+                        m.pieces += d.pieces;
+                        m.parts.push(part);
+                        if (m.type !== d.type) m.type = 'both';
+                    });
+
                     const optimizedDemands = [];
-                    demands.forEach(demand => {
+                    Object.values(merged).forEach(demand => {
                         const bestOption = findBestMaterialForDemand(demand);
                         if (bestOption) {
                             optimizedDemands.push(bestOption);
@@ -961,6 +1011,33 @@
                 return layouts;
             }
 
+            // 打印
+            const typeName = t => t === 'foot' ? '脚' : t === 'head' ? '头' : '脚+头';
+            const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            const doorList = d => d.parts.map(p => `${escapeHtml(p.door)} (${p.pieces})`).join(', ');
+            const jobValue = id => document.getElementById(id).value.trim();
+
+            function updateJobHead() {
+                const main = [jobValue('jobSO'), jobValue('jobClient')].filter(Boolean).map(escapeHtml).join(' · ');
+                const site = escapeHtml(jobValue('jobSite'));
+                document.getElementById('jobHead').innerHTML =
+                    (main ? `<div class="m">${main}</div>` : '') + (site ? `<div class="s">${site}</div>` : '') +
+                    `<div class="i">${new Date().toLocaleDateString('en-GB')}</div>`;
+            }
+
+            function printSheet() {
+                if (!currentResults) {
+                    alert('请先进行计算！');
+                    return;
+                }
+                updateJobHead();
+                const oldTitle = document.title;
+                const name = [jobValue('jobSO'), jobValue('jobClient'), jobValue('jobSite').split(',')[0], '开料表'].filter(Boolean).join(' - ');
+                document.title = name.replace(/[\\/:*?"<>|]/g, ' ');   // 另存 PDF 时的文件名
+                window.print();
+                document.title = oldTitle;
+            }
+
             // 结果显示
             function displayResults() {
                 const resultsSection = document.getElementById('resultsSection');
@@ -984,16 +1061,16 @@
                 // 显示汇总卡片
                 document.getElementById('summaryCards').innerHTML = `
                     <div class="summary-card">
-                        <div class="value">${totalOrders}</div>
-                        <div class="label">订单数量</div>
+                        <div class="value">${materialInfo.type} ${formatNumber(materialInfo.thickness)}mm</div>
+                        <div class="label">材料</div>
+                    </div>
+                    <div class="summary-card">
+                        <div class="value">${new Set(currentResults.orders.map(o => o.doorType || o.orderNumber)).size}</div>
+                        <div class="label">总 Door Type</div>
                     </div>
                     <div class="summary-card">
                         <div class="value">${totalSets}</div>
-                        <div class="label">总套数</div>
-                    </div>
-                    <div class="summary-card">
-                        <div class="value">${currentResults.materialGroups.length}</div>
-                        <div class="label">材料规格种类</div>
+                        <div class="label">总 Metal Frame</div>
                     </div>
                     <div class="summary-card">
                         <div class="value">${currentResults.totalSheets}</div>
@@ -1008,46 +1085,12 @@
                         <div class="label">预估总成本</div>
                     </div>`;
                 
-                // 显示优化方案
-                const purchaseDetails = currentResults.materialGroups.map(group => 
-                    `${group.specName}mm: ${group.totalSheets}片`
-                ).join(' ');
-                
-                const orderDetailsHTML = currentResults.orders.map(order => {
-                    const doorInfo = order.doorType && order.profileSize ? `${order.doorType} (${order.profileSize}) - ` : '';
-                    return `
-                        <div style="margin-bottom: 8px; padding: 8px; background: #f8f9fa; border-radius: 5px;">
-                            <strong>订单 #${order.orderNumber}:</strong> ${doorInfo}开料${formatNumber(order.cuttingSize)}mm × ${formatNumber(order.frameWidth)}×${formatNumber(order.frameHeight)}mm × ${order.quantity}套
-                        </div>`;
-                }).join('');
-                
-                document.getElementById('optimalChoice').innerHTML = `
-                    <h3>智能优化采购方案</h3>
-                    <div style="grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); display: grid; gap: 15px; margin-top: 15px;">
-                        <div>
-                            <strong>优化策略:</strong> 为每个开料尺寸选择最省料的材料<br>
-                            <strong>总订单数:</strong> ${totalOrders} 个订单，共 ${totalSets} 套<br>
-                            <strong>材料选择:</strong> ${materialInfo.type} ${formatNumber(materialInfo.thickness)}mm
-                        </div>
-                        <div>
-                            <strong>采购清单:</strong><br>
-                            <small>${purchaseDetails}</small><br>
-                            <strong>总重量:</strong> ${formatNumber(totalWeight, 1)}kg<br>
-                            <strong>预估成本:</strong> RM${formatNumber(totalCost, 2)}
-                        </div>
-                    </div>
-                    <div style="margin-top: 20px;">
-                        <h4 style="color: #333; margin-bottom: 10px;">订单明细:</h4>
-                        <div style="background: white; padding: 15px; border-radius: 8px;">
-                            ${orderDetailsHTML}
-                        </div>
-                    </div>`;
-                
                 // 显示对比表格
                 const tableHTML = `
                     <thead>
                         <tr>
                             <th>开料尺寸</th>
+                            <th>门型 (条数)</th>
                             <th>类型</th>
                             <th>数量</th>
                             <th>实际使用尺寸</th>
@@ -1061,7 +1104,7 @@
                     </thead>
                     <tbody>
                         ${currentResults.optimizedDemands.map(opt => {
-                            const typeText = opt.demand.type === 'foot' ? '脚 (左右)' : '头';
+                            const typeText = opt.demand.type === 'foot' ? '脚 (左右)' : typeName(opt.demand.type);
                             const sheetWeight = calculateWeight(materialInfo.type, materialInfo.thickness, opt.spec.width, opt.spec.height);
                             const sheetCost = calculateCost(sheetWeight, materialInfo.pricePerTon);
                             const actualSizeText = `<span style="color: #ff9800; font-weight: bold;">${formatNumber(opt.actualWidthNeeded)}×${formatNumber(opt.actualHeightNeeded)}mm</span>`;
@@ -1069,6 +1112,7 @@
                             return `
                                 <tr>
                                     <td><strong>${opt.demand.key}mm</strong></td>
+                                    <td>${doorList(opt.demand)}</td>
                                     <td>${typeText}</td>
                                     <td>${opt.demand.pieces}片</td>
                                     <td>${actualSizeText}</td>
@@ -1086,6 +1130,7 @@
                 
                 generateMaterialRankingTable();
                 generateRefMatrix();
+                updateJobHead();
                 resultsSection.scrollIntoView({ behavior: 'smooth' });
             }
             
@@ -1116,7 +1161,7 @@
                             const totalCost = sheetCost * group.totalSheets;
                             
                             const demandsList = group.demands.map(demand => {
-                                const typeText = demand.demand.type === 'foot' ? '脚' : '头';
+                                const typeText = typeName(demand.demand.type);
                                 return `${demand.demand.key}(${typeText}:${demand.piecesPerSheet}pcs)`;
                             }).join(' ');
                             
@@ -1338,9 +1383,9 @@
                 csv += '开料尺寸,类型,需要数量,选用材料规格,每片开料数量,排布方式,需要材料片数,实际使用尺寸,利用率,备注\n';
                 
                 currentResults.optimizedDemands.forEach(opt => {
-                    const typeText = opt.demand.type === 'foot' ? '脚料(左右)' : '头料';
+                    const typeText = opt.demand.type === 'foot' ? '脚料(左右)' : opt.demand.type === 'head' ? '头料' : '脚+头';
                     const layoutText = `${opt.layoutDescription}排布`;
-                    const remark = `订单#${opt.demand.orderNumber}`;
+                    const remark = opt.demand.parts.map(p => `${p.door}(${p.pieces})`).join(' ');
                     
                     csv += `${opt.demand.key}mm,${typeText},${opt.demand.pieces}片,${opt.specName}mm,${opt.piecesPerSheet}片/张,${layoutText},${opt.sheetsNeeded}张,${formatNumber(opt.actualWidthNeeded)}×${formatNumber(opt.actualHeightNeeded)}mm,${opt.efficiency}%,${remark}\n`;
                 });
@@ -1423,6 +1468,9 @@
                 
                 document.getElementById('calculateBtn').addEventListener('click', calculateOptimal);
                 
+                document.getElementById('printBtn').addEventListener('click', printSheet);
+                ['jobSO', 'jobClient', 'jobSite'].forEach(id => document.getElementById(id).addEventListener('input', updateJobHead));
+                window.addEventListener('beforeprint', updateJobHead);
                 document.getElementById('copyBtn').addEventListener('click', copyToClipboard);
                 document.getElementById('exportBtn').addEventListener('click', exportToCSV);
                 
